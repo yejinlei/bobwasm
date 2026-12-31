@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bob WASM → GLB → Three.js 3D Studio</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #161922;
+      --border: #262b38;
+      --text: #e6e9f2;
+      --muted: #8b93a7;
+      --accent: #4f8cff;
+      --accent-hover: #6aa0ff;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #f87171;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: grid;
+      grid-template-columns: 440px 1fr;
+      overflow: hidden;
+    }
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    header {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    header h1 { font-size: 15px; font-weight: 600; letter-spacing: 0.2px; }
+    .badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #1f2636;
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .badge.ready { color: var(--ok); border-color: rgba(52, 211, 153, 0.35); }
+    .toolbar {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    select, button {
+      font-size: 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #1e2330;
+      color: var(--text);
+      padding: 6px 10px;
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    button.primary:hover { background: var(--accent-hover); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    textarea {
+      flex: 1;
+      width: 100%;
+      background: #0d1017;
+      color: #dce3f5;
+      border: none;
+      outline: none;
+      resize: none;
+      padding: 14px 16px;
+      font-family: "Cascadia Code", "Fira Code", Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.55;
+      tab-size: 2;
+    }
+    .report {
+      height: 190px;
+      border-top: 1px solid var(--border);
+      background: #11141c;
+      padding: 10px 14px;
+      overflow-y: auto;
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 11.5px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
+    .report .ok { color: var(--ok); }
+    .report .warn { color: var(--warn); }
+    .report .err { color: var(--err); }
+    main {
+      position: relative;
+      height: 100vh;
+      background: radial-gradient(circle at 50% 35%, #1d2230 0%, #0d1017 100%);
+    }
+    #viewport { width: 100%; height: 100%; display: block; }
+    .hud {
+      position: absolute;
+      top: 14px;
+      right: 16px;
+      display: flex;
+      gap: 8px;
+      z-index: 10;
+    }
+    .stats {
+      position: absolute;
+      bottom: 14px;
+      left: 16px;
+      font-size: 12px;
+      color: var(--muted);
+      background: rgba(15, 17, 23, 0.72);
+      backdrop-filter: blur(6px);
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <aside>
+    <header>
+      <h1>Bob WASM → GLB</h1>
+      <span id="statusBadge" class="badge">Loading WASM...</span>
+    </header>
+    <div class="toolbar">
+      <select id="presetSelect">
+        <option value="plate">Beveled Steel Plate</option>
+        <option value="mug">Ceramic Coffee Mug</option>
+        <option value="gear">Spur Gear</option>
+        <option value="lamp">Brass Desk Lamp</option>
+      </select>
+      <button id="runBtn" class="primary" disabled>Build &amp; Render (Ctrl+Enter)</button>
+      <button id="downloadBtn" disabled>Download .glb</button>
+    </div>
+    <textarea id="editor" spellcheck="false"></textarea>
+    <div id="report" class="report">Initializing Bob WebAssembly engine...</div>
+  </aside>
+
+  <main>
+    <div class="hud">
+      <button id="wireframeBtn">Wireframe</button>
+      <button id="rotateBtn">Auto-Rotate</button>
+      <button id="resetCamBtn">Reset Camera</button>
+    </div>
+    <canvas id="viewport"></canvas>
+    <div id="stats" class="stats">Drag to orbit · Scroll to zoom · Right-drag to pan</div>
+  </main>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { BobWasm } from './bob-wasm.js';
+
+    const PRESETS = {
+      plate: `// Beveled steel plate with bolt holes
+plate = box(4.0, 2.0, 0.4)
+  | bevel(vertical, 0.3, segs=6)
+  | cut(cyl(0.5, 0.6, segs=64))
+  | cut(cyl(0.25, 0.6, segs=48), at=[(1.4,0.5,0),(-1.4,0.5,0),(1.4,-0.5,0),(-1.4,-0.5,0)])
+  | mat("steel", metallic=1, roughness=0.28)`,
+
+      mug: `// White ceramic coffee mug
+outer = cyl(0.42, 0.95, segs=48) | move(0, 0, 0.475)
+inner = cyl(0.36, 0.90, segs=48) | move(0, 0, 0.52)
+handle = torus(0.24, 0.045, segs=36) | rot(90, 0, 0) | move(0.40, 0, 0.48)
+mug = outer | cut(inner) | add(handle) | mat("ceramic", color="#f2efe9", roughness=0.18)`,
+
+      gear: `// Involute spur gear with center bore
+g = gear(teeth=24, module=0.12, h=0.35)
+  | cut(cyl(0.35, 0.5, segs=48))
+  | mat("brass", color="#d4a64a", metallic=0.92, roughness=0.25)`,
+
+      lamp: `// Minimalist brass desk lamp
+base = cyl(0.65, 0.12, segs=48) | move(0, 0, 0.06) | mat("brass", color="#c89b3c", metallic=0.9, roughness=0.25)
+stem = cyl(0.055, 1.8, segs=32) | move(0, 0, 0.96) | mat("brass", color="#c89b3c", metallic=0.9, roughness=0.25)
+shade = cone(0.58, 0.22, 0.55, segs=48) | move(0, 0, 1.85) | mat("matte", color="#244a3c", roughness=0.55)`
+    };
+
+    // --- Three.js Scene Setup ---
+    const canvas = document.getElementById('viewport');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 1000);
+    camera.position.set(4.5, 3.2, 4.5);
+
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
+    dirLight.position.set(6, 10, 7);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.35));
+
+    const grid = new THREE.GridHelper(12, 24, 0x333c4d, 0x202633);
+    scene.add(grid);
+
+    const loader = new GLTFLoader();
+    let currentModel = null;
+    let lastGlbBytes = null;
+    let wireframe = false;
+
+    function resize() {
+      const parent = canvas.parentElement;
+      const w = parent.clientWidth;
+      const h = parent.clientHeight;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    function fitCameraToObject(obj) {
+      const box = new THREE.Box3().setFromObject(obj);
+      if (box.isEmpty()) return;
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z, 0.1);
+      const dist = maxDim * 2.1;
+      controls.target.copy(center);
+      camera.position.set(center.x + dist * 0.75, center.y + dist * 0.55, center.z + dist * 0.85);
+      controls.update();
+    }
+
+    function applyWireframe(obj, enabled) {
+      if (!obj) return;
+      obj.traverse((child) => {
+        if (child.isMesh && child.material) {
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          mats.forEach((m) => { m.wireframe = enabled; });
+        }
+      });
+    }
+
+    // --- Core Agent-callable API: script -> WASM -> GLB -> Three.js ---
+    async function renderBobScript(script) {
+      await BobWasm.init('./bob.wasm');
+      const result = BobWasm.evalToGlb(script);
+      const reportEl = document.getElementById('report');
+      const statsEl = document.getElementById('stats');
+      const downloadBtn = document.getElementById('downloadBtn');
+
+      if (!result.ok || !result.glb) {
+        reportEl.innerHTML = `<span class="err">ERROR (${result.elapsedMs} ms):\n${result.error || 'Unknown error'}</span>`;
+        downloadBtn.disabled = true;
+        return result;
+      }
+
+      lastGlbBytes = result.glb;
+      downloadBtn.disabled = false;
+
+      const lines = [];
+      lines.push(`<span class="ok">✓ Built GLB (${(result.glb.byteLength / 1024).toFixed(1)} KB) in ${result.elapsedMs} ms</span>`);
+      for (const p of result.parts) {
+        lines.push(`- ${p.name}: faces=${p.faces} verts=${p.verts} WT=${p.watertight ? 'ok' : 'open'} vol=${p.volume}`);
+      }
+      for (const w of result.warnings) {
+        lines.push(`<span class="warn">warning: ${w}</span>`);
+      }
+      reportEl.innerHTML = lines.join('\n');
+
+      // Load GLB ArrayBuffer directly into Three.js
+      await new Promise((resolve, reject) => {
+        loader.parse(
+          result.glb.buffer,
+          '',
+          (gltf) => {
+            if (currentModel) scene.remove(currentModel);
+            currentModel = gltf.scene;
+            currentModel.traverse((c) => {
+              if (c.isMesh) {
+                c.castShadow = true;
+                c.receiveShadow = true;
+              }
+            });
+            applyWireframe(currentModel, wireframe);
+            scene.add(currentModel);
+            fitCameraToObject(currentModel);
+            statsEl.textContent = `GLB ${(result.glb.byteLength / 1024).toFixed(1)} KB · ${result.parts.length} part(s) · ${result.elapsedMs} ms`;
+            resolve();
+          },
+          reject
+        );
+      });
+
+      return result;
+    }
+
+    // Expose directly on window so AI Agents can call `await window.renderBobScript(code)`
+    window.renderBobScript = renderBobScript;
+
+    // --- UI Wiring ---
+    const editor = document.getElementById('editor');
+    const presetSelect = document.getElementById('presetSelect');
+    const runBtn = document.getElementById('runBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const statusBadge = document.getElementById('statusBadge');
+
+    editor.value = PRESETS.plate;
+
+    presetSelect.addEventListener('change', () => {
+      editor.value = PRESETS[presetSelect.value];
+      renderBobScript(editor.value);
+    });
+
+    runBtn.addEventListener('click', () => renderBobScript(editor.value));
+    editor.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        renderBobScript(editor.value);
+      }
+    });
+
+    downloadBtn.addEventListener('click', () => {
+      if (!lastGlbBytes) return;
+      const blob = new Blob([lastGlbBytes], { type: 'model/gltf-binary' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${presetSelect.value || 'model'}.glb`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById('wireframeBtn').addEventListener('click', (e) => {
+      wireframe = !wireframe;
+      e.target.style.borderColor = wireframe ? 'var(--accent)' : 'var(--border)';
+      applyWireframe(currentModel, wireframe);
+    });
+
+    document.getElementById('rotateBtn').addEventListener('click', (e) => {
+      controls.autoRotate = !controls.autoRotate;
+      e.target.style.borderColor = controls.autoRotate ? 'var(--accent)' : 'var(--border)';
+    });
+
+    document.getElementById('resetCamBtn').addEventListener('click', () => {
+      if (currentModel) fitCameraToObject(currentModel);
+    });
+
+    // Render loop
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    // Boot WASM and render default scene
+    try {
+      await BobWasm.init('./bob.wasm');
+      statusBadge.textContent = 'WASM Ready';
+      statusBadge.classList.add('ready');
+      runBtn.disabled = false;
+      await renderBobScript(editor.value);
+    } catch (err) {
+      statusBadge.textContent = 'WASM Failed';
+      document.getElementById('report').innerHTML = `<span class="err">Failed to load bob.wasm:\n${err.message}</span>`;
+    }
+  </script>
+</body>
+</html>

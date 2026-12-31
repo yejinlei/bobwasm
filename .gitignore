@@ -1,0 +1,9 @@
+# Cloned upstream repo (re-clone with: git clone --depth 1 https://github.com/Bndrwe/bob.git bob)
+bob/
+
+# Intermediate Rust/Cargo build directory
+wasm_build/
+
+# Python cache
+__pycache__/
+*.pyc
