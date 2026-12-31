@@ -179,25 +179,25 @@
     import { BobWasm } from './bob-wasm.js';
 
     const PRESETS = {
-      plate: `// Beveled steel plate with bolt holes
+      plate: `# Beveled steel plate with bolt holes
 plate = box(4.0, 2.0, 0.4)
   | bevel(vertical, 0.3, segs=6)
   | cut(cyl(0.5, 0.6, segs=64))
   | cut(cyl(0.25, 0.6, segs=48), at=[(1.4,0.5,0),(-1.4,0.5,0),(1.4,-0.5,0),(-1.4,-0.5,0)])
   | mat("steel", metallic=1, roughness=0.28)`,
 
-      mug: `// White ceramic coffee mug
+      mug: `# White ceramic coffee mug
 outer = cyl(0.42, 0.95, segs=48) | move(0, 0, 0.475)
 inner = cyl(0.36, 0.90, segs=48) | move(0, 0, 0.52)
 handle = torus(0.24, 0.045, segs=36) | rot(90, 0, 0) | move(0.40, 0, 0.48)
 mug = outer | cut(inner) | add(handle) | mat("ceramic", color="#f2efe9", roughness=0.18)`,
 
-      gear: `// Involute spur gear with center bore
+      gear: `# Involute spur gear with center bore
 g = gear(teeth=24, module=0.12, h=0.35)
   | cut(cyl(0.35, 0.5, segs=48))
   | mat("brass", color="#d4a64a", metallic=0.92, roughness=0.25)`,
 
-      lamp: `// Minimalist brass desk lamp
+      lamp: `# Minimalist brass desk lamp
 base = cyl(0.65, 0.12, segs=48) | move(0, 0, 0.06) | mat("brass", color="#c89b3c", metallic=0.9, roughness=0.25)
 stem = cyl(0.055, 1.8, segs=32) | move(0, 0, 0.96) | mat("brass", color="#c89b3c", metallic=0.9, roughness=0.25)
 shade = cone(0.58, 0.22, 0.55, segs=48) | move(0, 0, 1.85) | mat("matte", color="#244a3c", roughness=0.55)`

@@ -20,15 +20,6 @@ def main():
     standalone_js = f"""/**
  * BobWasm Standalone (Zero-Server Edition)
  * Embeds gzip-compressed bob.wasm as base64. Works on file://, blob:, or any HTML without an HTTP server.
- *
- * Usage in any HTML (even opened via file://):
- *   <script src="./bob-wasm-standalone.js"></script>
- *   <script>
- *     (async () => {{
- *       await window.BobWasm.init();
- *       const {{ ok, glb, parts, warnings, error }} = window.BobWasm.evalToGlb('b = box(1)');
- *     }})();
- *   </script>
  */
 (function (global) {{
   const BOB_WASM_GZ_B64 = "{b64}";
